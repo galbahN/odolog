@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:odolog/screens/reports/driver_report_screen.dart';
 
 class DriverAnalyticsScreen extends StatefulWidget {
   const DriverAnalyticsScreen({super.key});
@@ -121,6 +122,16 @@ class _DriverAnalyticsScreenState extends State<DriverAnalyticsScreen> {
           'My Analytics',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share, color: Color(0xFF4FC3F7)),
+            tooltip: 'Export report',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DriverReportScreen()),
+            ),
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(

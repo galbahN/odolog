@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'register_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -31,14 +32,22 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: password,
+      await FirebaseAuth.instance
+          .signInWithEmailAndPassword(email: email, password: password)
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      setState(
+        () => _error =
+            'No response from the server. Check your internet connection and try again.',
       );
-      // No manual navigation needed — AuthGate detects the login
-      // and automatically swaps to the right dashboard.
+    } on FirebaseAuthException catch (e) {
+      setState(
+        () => _error = e.code == 'network-request-failed'
+            ? 'No internet connection.'
+            : 'Login failed: incorrect email or password',
+      );
     } catch (e) {
-      setState(() => _error = 'Login failed: incorrect email or password');
+      setState(() => _error = 'Something went wrong: $e');
     } finally {
       setState(() => _isLoading = false);
     }
@@ -140,6 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _isLoading ? null : _login,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF4FC3F7),
+                      disabledBackgroundColor: const Color(0xFF4FC3F7),
                       foregroundColor: const Color(0xFF0D1B2A),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),

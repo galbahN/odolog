@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:odolog/screens/reports/owner_report_screen.dart';
 
 class OwnerAnalyticsScreen extends StatefulWidget {
   const OwnerAnalyticsScreen({super.key});
@@ -59,12 +60,15 @@ class _OwnerAnalyticsScreenState extends State<OwnerAnalyticsScreen> {
     try {
       final ownerUid = FirebaseAuth.instance.currentUser!.uid;
       final db = FirebaseFirestore.instance;
-      final startStr = DateFormat('yyyy-MM-dd')
-          .format(DateTime.now().subtract(Duration(days: _days - 1)));
+      final startStr = DateFormat(
+        'yyyy-MM-dd',
+      ).format(DateTime.now().subtract(Duration(days: _days - 1)));
 
       // Drivers in this owner's fleet
-      final driversSnap =
-          await db.collection('users').where('ownerId', isEqualTo: ownerUid).get();
+      final driversSnap = await db
+          .collection('users')
+          .where('ownerId', isEqualTo: ownerUid)
+          .get();
 
       final drivers = <_DriverData>[];
       for (final d in driversSnap.docs) {
@@ -81,12 +85,16 @@ class _OwnerAnalyticsScreenState extends State<OwnerAnalyticsScreen> {
           byDate[date] =
               (byDate[date] ?? 0) + (data['earnings'] ?? 0).toDouble();
         }
-        drivers.add(_DriverData((d.data()['name'] ?? 'Driver') as String, byDate));
+        drivers.add(
+          _DriverData((d.data()['name'] ?? 'Driver') as String, byDate),
+        );
       }
 
       // Maintenance costs across the owner's vehicles
-      final vehiclesSnap =
-          await db.collection('vehicles').where('ownerId', isEqualTo: ownerUid).get();
+      final vehiclesSnap = await db
+          .collection('vehicles')
+          .where('ownerId', isEqualTo: ownerUid)
+          .get();
       // whereIn supports up to 30 values; fine for now
       final vehicleIds = vehiclesSnap.docs.map((d) => d.id).take(30).toList();
 
@@ -158,22 +166,32 @@ class _OwnerAnalyticsScreenState extends State<OwnerAnalyticsScreen> {
           'Fleet Analytics',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share, color: Color(0xFF4FC3F7)),
+            tooltip: 'Export report',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const OwnerReportScreen()),
+            ),
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xFF4FC3F7)),
             )
           : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _error!,
-                      style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-                    ),
-                  ),
-                )
-              : _buildContent(),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+              ),
+            )
+          : _buildContent(),
     );
   }
 
@@ -182,8 +200,10 @@ class _OwnerAnalyticsScreenState extends State<OwnerAnalyticsScreen> {
       0,
       (total, d) => total + d.earningsByDate.values.fold(0.0, (a, b) => a + b),
     );
-    final totalMaintenance =
-        _maintenanceByDate.values.fold<double>(0, (a, b) => a + b);
+    final totalMaintenance = _maintenanceByDate.values.fold<double>(
+      0,
+      (a, b) => a + b,
+    );
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -200,8 +220,10 @@ class _OwnerAnalyticsScreenState extends State<OwnerAnalyticsScreen> {
                 },
                 child: Container(
                   margin: const EdgeInsets.only(right: 10),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: selected
                         ? const Color(0xFF4FC3F7).withValues(alpha: 0.15)
@@ -273,13 +295,17 @@ class _OwnerAnalyticsScreenState extends State<OwnerAnalyticsScreen> {
             const _EmptyCard('Add drivers to your fleet to compare them')
           else
             _LineChartCard(
-              labels: _dateRange.map((d) => DateFormat('d/M').format(d)).toList(),
+              labels: _dateRange
+                  .map((d) => DateFormat('d/M').format(d))
+                  .toList(),
               series: [
                 for (var i = 0; i < _drivers.length; i++)
                   _Series(
                     name: _drivers[i].name,
                     color: _palette[i % _palette.length],
-                    values: _dateRange.map((d) => _earningsOn(_drivers[i], d)).toList(),
+                    values: _dateRange
+                        .map((d) => _earningsOn(_drivers[i], d))
+                        .toList(),
                   ),
               ],
             ),
@@ -320,7 +346,11 @@ class _Series {
   final String name;
   final Color color;
   final List<double> values;
-  const _Series({required this.name, required this.color, required this.values});
+  const _Series({
+    required this.name,
+    required this.color,
+    required this.values,
+  });
 }
 
 class _LineChartCard extends StatelessWidget {
@@ -368,7 +398,9 @@ class _LineChartCard extends StatelessWidget {
                       interval: labels.length > 7 ? 6 : 1,
                       getTitlesWidget: (value, meta) {
                         final i = value.toInt();
-                        if (i < 0 || i >= labels.length) return const SizedBox();
+                        if (i < 0 || i >= labels.length) {
+                          return const SizedBox();
+                        }
                         return Text(
                           labels[i],
                           style: const TextStyle(
@@ -416,7 +448,10 @@ class _LineChartCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       s.name,
-                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 );
