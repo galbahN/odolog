@@ -169,7 +169,7 @@ String buildDriverCsv(DriverReportData d) {
 
 class DriverSummary {
   final String name;
-  final String vehicle;
+  final String currentVehicle;
   final int trips;
   final double distance;
   final double earnings;
@@ -177,7 +177,7 @@ class DriverSummary {
 
   DriverSummary({
     required this.name,
-    required this.vehicle,
+    required this.currentVehicle,
     required this.trips,
     required this.distance,
     required this.earnings,
@@ -187,15 +187,56 @@ class DriverSummary {
   double get net => earnings - expenses;
 }
 
+class AssignmentRow {
+  final String vehicle;
+  final String driver;
+  final String from;
+  final String to;
+
+  AssignmentRow({
+    required this.vehicle,
+    required this.driver,
+    required this.from,
+    required this.to,
+  });
+}
+
+class PairingSummary {
+  final String driver;
+  final String vehicle;
+  int trips = 0;
+  double distance = 0;
+  double earnings = 0;
+  double expenses = 0;
+
+  PairingSummary(this.driver, this.vehicle);
+
+  double get net => earnings - expenses;
+}
+
+class MaintenanceRow {
+  final String date;
+  final String vehicle;
+  final String service;
+  final double cost;
+  final String driverAtTime;
+
+  MaintenanceRow({
+    required this.date,
+    required this.vehicle,
+    required this.service,
+    required this.cost,
+    required this.driverAtTime,
+  });
+}
+
 class VehicleMaintenanceSummary {
   final String label;
-  final String assignedTo;
   final int records;
   final double cost;
 
   VehicleMaintenanceSummary({
     required this.label,
-    required this.assignedTo,
     required this.records,
     required this.cost,
   });
@@ -206,6 +247,9 @@ class OwnerReportData {
   final DateTime from;
   final DateTime to;
   final List<DriverSummary> drivers;
+  final List<AssignmentRow> assignments;
+  final List<PairingSummary> pairings;
+  final List<MaintenanceRow> maintenanceRows;
   final List<VehicleMaintenanceSummary> vehicles;
 
   OwnerReportData({
@@ -213,6 +257,9 @@ class OwnerReportData {
     required this.from,
     required this.to,
     required this.drivers,
+    required this.assignments,
+    required this.pairings,
+    required this.maintenanceRows,
     required this.vehicles,
   });
 
@@ -225,6 +272,9 @@ class OwnerReportData {
   double get totalDistance => drivers.fold(0.0, (t, d) => t + d.distance);
 }
 
+const String kTrackingNote =
+    'Assignment history and the vehicle on each trip are recorded from the time tracking was introduced. Earlier entries are shown as "Not recorded".';
+
 Future<OwnerReportData> fetchOwnerReport(DateTime from, DateTime to) async {
   final ownerUid = FirebaseAuth.instance.currentUser!.uid;
   final db = FirebaseFirestore.instance;
@@ -235,35 +285,106 @@ Future<OwnerReportData> fetchOwnerReport(DateTime from, DateTime to) async {
   final ownerDoc = await db.collection('users').doc(ownerUid).get();
   final ownerName = (ownerDoc.data()?['name'] ?? 'Owner') as String;
 
-  // Per-driver totals
-  final driversSnap = await db
-      .collection('users')
+  final driversSnap =
+      await db.collection('users').where('ownerId', isEqualTo: ownerUid).get();
+  final vehiclesSnap =
+      await db.collection('vehicles').where('ownerId', isEqualTo: ownerUid).get();
+  final historySnap = await db
+      .collection('vehicleAssignments')
       .where('ownerId', isEqualTo: ownerUid)
       .get();
 
-  // Who drives what (current assignment)
+  String labelOf(Map<String, dynamic> v) =>
+      '${v['year'] ?? ''} ${v['make'] ?? ''} ${v['model'] ?? ''} (${v['plate'] ?? ''})'
+          .trim();
+
   final driverNames = {
-    for (final d in driversSnap.docs)
-      d.id: (d.data()['name'] ?? 'Driver') as String,
+    for (final d in driversSnap.docs) d.id: (d.data()['name'] ?? 'Driver') as String,
   };
-  final assignmentsSnap = await db
-      .collection('vehicles')
-      .where('ownerId', isEqualTo: ownerUid)
-      .get();
-  final vehiclesByDriver = <String, List<String>>{};
-  for (final v in assignmentsSnap.docs) {
-    final data = v.data();
-    final driverId = data['assignedDriverId'] as String?;
+  final vehicleLabels = {
+    for (final v in vehiclesSnap.docs) v.id: labelOf(v.data()),
+  };
+
+  // Current assignment, per driver
+  final currentVehiclesByDriver = <String, List<String>>{};
+  for (final v in vehiclesSnap.docs) {
+    final driverId = v.data()['assignedDriverId'] as String?;
     if (driverId == null) continue;
-    final label =
-        '${data['year'] ?? ''} ${data['make'] ?? ''} ${data['model'] ?? ''} (${data['plate'] ?? ''})'
-            .trim();
-    vehiclesByDriver.putIfAbsent(driverId, () => []).add(label);
+    currentVehiclesByDriver
+        .putIfAbsent(driverId, () => [])
+        .add(vehicleLabels[v.id]!);
   }
 
-  final drivers = <DriverSummary>[];
+  final history = historySnap.docs.map((h) => h.data()).toList();
 
+  // Who had this vehicle on this date? Both names if it was a handover day.
+  String driverAt(String vehicleId, String date) {
+    final names = <String>{};
+    for (final h in history) {
+      if (h['vehicleId'] != vehicleId) continue;
+      final start = (h['startDate'] ?? '') as String;
+      final end = h['endDate'] as String?;
+      if (start.compareTo(date) <= 0 && (end == null || end.compareTo(date) >= 0)) {
+        names.add((h['driverName'] ?? 'Driver') as String);
+      }
+    }
+    return names.isEmpty ? 'Not recorded' : names.join(' / ');
+  }
+
+  // Assignment history that overlaps the selected period
+  final assignments = <AssignmentRow>[];
+  final vehiclesWithOpenEntry = <String>{};
+  for (final h in history) {
+    final vid = h['vehicleId'] as String?;
+    final start = (h['startDate'] ?? '') as String;
+    final end = h['endDate'] as String?;
+    if (end == null && vid != null) vehiclesWithOpenEntry.add(vid);
+
+    if (start.compareTo(toStr) > 0) continue;
+    if (end != null && end.compareTo(fromStr) < 0) continue;
+
+    assignments.add(
+      AssignmentRow(
+        vehicle: (h['vehicleLabel'] ?? vehicleLabels[vid] ?? 'Vehicle') as String,
+        driver: (h['driverName'] ?? 'Driver') as String,
+        from: start,
+        to: end ?? 'Current',
+      ),
+    );
+  }
+  // Vehicles assigned before tracking began have no history entry
+  for (final v in vehiclesSnap.docs) {
+    final driverId = v.data()['assignedDriverId'] as String?;
+    if (driverId == null || vehiclesWithOpenEntry.contains(v.id)) continue;
+    assignments.add(
+      AssignmentRow(
+        vehicle: vehicleLabels[v.id]!,
+        driver: driverNames[driverId] ?? 'Driver',
+        from: 'Not recorded',
+        to: 'Current',
+      ),
+    );
+  }
+  String fromKey(AssignmentRow r) => r.from == 'Not recorded' ? '0' : r.from;
+  assignments.sort((a, b) {
+    final c = a.vehicle.compareTo(b.vehicle);
+    return c != 0 ? c : fromKey(a).compareTo(fromKey(b));
+  });
+
+  // Trips and expenses, per driver and per driver+vehicle
+  final pairings = <String, PairingSummary>{};
+  PairingSummary pairing(String driver, String vehicle) => pairings
+      .putIfAbsent('$driver||$vehicle', () => PairingSummary(driver, vehicle));
+
+  // Older entries have no vehicleLabel field at all
+  String vehicleOf(Map<String, dynamic> data) => data.containsKey('vehicleLabel')
+      ? ((data['vehicleLabel'] ?? 'No vehicle') as String)
+      : 'Not recorded';
+
+  final drivers = <DriverSummary>[];
   for (final d in driversSnap.docs) {
+    final name = driverNames[d.id]!;
+
     final tripsSnap = await db
         .collection('trips')
         .where('driverId', isEqualTo: d.id)
@@ -280,20 +401,30 @@ Future<OwnerReportData> fetchOwnerReport(DateTime from, DateTime to) async {
 
     var earnings = 0.0;
     var distance = 0.0;
+    var expenses = 0.0;
+
     for (final t in tripsSnap.docs) {
       final data = t.data();
-      earnings += (data['earnings'] ?? 0).toDouble();
-      distance += (data['distance'] ?? 0).toDouble();
+      final e = (data['earnings'] ?? 0).toDouble();
+      final km = (data['distance'] ?? 0).toDouble();
+      earnings += e;
+      distance += km;
+      final p = pairing(name, vehicleOf(data));
+      p.trips += 1;
+      p.distance += km;
+      p.earnings += e;
     }
-    var expenses = 0.0;
-    for (final e in expensesSnap.docs) {
-      expenses += (e.data()['amount'] ?? 0).toDouble();
+    for (final x in expensesSnap.docs) {
+      final data = x.data();
+      final amount = (data['amount'] ?? 0).toDouble();
+      expenses += amount;
+      pairing(name, vehicleOf(data)).expenses += amount;
     }
 
     drivers.add(
       DriverSummary(
-        name: (d.data()['name'] ?? 'Driver') as String,
-        vehicle: vehiclesByDriver[d.id]?.join(' / ') ?? 'Unassigned',
+        name: name,
+        currentVehicle: currentVehiclesByDriver[d.id]?.join(' / ') ?? 'Unassigned',
         trips: tripsSnap.docs.length,
         distance: distance,
         earnings: earnings,
@@ -303,16 +434,18 @@ Future<OwnerReportData> fetchOwnerReport(DateTime from, DateTime to) async {
   }
   drivers.sort((a, b) => b.earnings.compareTo(a.earnings));
 
-  // Maintenance per vehicle (whereIn allows 30 values, so fleets larger
-  // than 30 vehicles would need batching later)
-  final vehiclesSnap = await db
-      .collection('vehicles')
-      .where('ownerId', isEqualTo: ownerUid)
-      .get();
-  final vehicleDocs = vehiclesSnap.docs.take(30).toList();
+  final pairingList = pairings.values.toList()
+    ..sort((a, b) {
+      final c = a.driver.compareTo(b.driver);
+      return c != 0 ? c : b.earnings.compareTo(a.earnings);
+    });
 
+  // Maintenance (whereIn allows 30 values; larger fleets would need batching)
+  final vehicleDocs = vehiclesSnap.docs.take(30).toList();
   final costByVehicle = <String, double>{};
   final countByVehicle = <String, int>{};
+  final maintenanceRows = <MaintenanceRow>[];
+
   if (vehicleDocs.isNotEmpty) {
     final mSnap = await db
         .collection('maintenance')
@@ -323,31 +456,43 @@ Future<OwnerReportData> fetchOwnerReport(DateTime from, DateTime to) async {
       final date = data['serviceDate'] as String?;
       if (date == null) continue;
       if (date.compareTo(fromStr) < 0 || date.compareTo(toStr) > 0) continue;
+
       final vid = data['vehicleId'] as String;
-      costByVehicle[vid] =
-          (costByVehicle[vid] ?? 0) + (data['cost'] ?? 0).toDouble();
+      final cost = (data['cost'] ?? 0).toDouble();
+      costByVehicle[vid] = (costByVehicle[vid] ?? 0) + cost;
       countByVehicle[vid] = (countByVehicle[vid] ?? 0) + 1;
+      maintenanceRows.add(
+        MaintenanceRow(
+          date: date,
+          vehicle: vehicleLabels[vid] ?? 'Vehicle',
+          service: (data['serviceType'] ?? 'Service') as String,
+          cost: cost,
+          driverAtTime: driverAt(vid, date),
+        ),
+      );
     }
   }
+  maintenanceRows.sort((a, b) => b.date.compareTo(a.date));
 
-  final vehicles = vehicleDocs.map((v) {
-    final data = v.data();
-    final label =
-        '${data['year'] ?? ''} ${data['make'] ?? ''} ${data['model'] ?? ''} (${data['plate'] ?? ''})'
-            .trim();
-    return VehicleMaintenanceSummary(
-      label: label,
-      assignedTo: driverNames[data['assignedDriverId']] ?? 'Unassigned',
-      records: countByVehicle[v.id] ?? 0,
-      cost: costByVehicle[v.id] ?? 0,
-    );
-  }).toList()..sort((a, b) => b.cost.compareTo(a.cost));
+  final vehicles = vehicleDocs
+      .map(
+        (v) => VehicleMaintenanceSummary(
+          label: vehicleLabels[v.id]!,
+          records: countByVehicle[v.id] ?? 0,
+          cost: costByVehicle[v.id] ?? 0,
+        ),
+      )
+      .toList()
+    ..sort((a, b) => b.cost.compareTo(a.cost));
 
   return OwnerReportData(
     ownerName: ownerName,
     from: from,
     to: to,
     drivers: drivers,
+    assignments: assignments,
+    pairings: pairingList,
+    maintenanceRows: maintenanceRows,
     vehicles: vehicles,
   );
 }
@@ -367,17 +512,14 @@ String buildOwnerCsv(OwnerReportData d) {
     _row(['Total expenses (GHS)', d.fleetExpenses.toStringAsFixed(2)]),
     _row(['Net profit (GHS)', d.fleetNet.toStringAsFixed(2)]),
     _row(['Maintenance costs (GHS)', d.fleetMaintenance.toStringAsFixed(2)]),
-    _row([
-      'Net after maintenance (GHS)',
-      d.netAfterMaintenance.toStringAsFixed(2),
-    ]),
+    _row(['Net after maintenance (GHS)', d.netAfterMaintenance.toStringAsFixed(2)]),
     '',
     'DRIVERS',
-    'Driver,Vehicle,Trips,Distance (km),Earnings (GHS),Expenses (GHS),Net profit (GHS)',
+    'Driver,Current vehicle,Trips,Distance (km),Earnings (GHS),Expenses (GHS),Net profit (GHS)',
     for (final dr in d.drivers)
       _row([
         _text(dr.name),
-        _text(dr.vehicle),
+        _text(dr.currentVehicle),
         '${dr.trips}',
         dr.distance.toStringAsFixed(1),
         dr.earnings.toStringAsFixed(2),
@@ -385,10 +527,42 @@ String buildOwnerCsv(OwnerReportData d) {
         dr.net.toStringAsFixed(2),
       ]),
     '',
+    'VEHICLE ASSIGNMENT HISTORY',
+    'Vehicle,Driver,From,To',
+    for (final a in d.assignments)
+      _row([_text(a.vehicle), _text(a.driver), a.from, a.to]),
+    '',
+    'EARNINGS BY DRIVER AND VEHICLE',
+    'Driver,Vehicle,Trips,Distance (km),Earnings (GHS),Expenses (GHS),Net profit (GHS)',
+    for (final p in d.pairings)
+      _row([
+        _text(p.driver),
+        _text(p.vehicle),
+        '${p.trips}',
+        p.distance.toStringAsFixed(1),
+        p.earnings.toStringAsFixed(2),
+        p.expenses.toStringAsFixed(2),
+        p.net.toStringAsFixed(2),
+      ]),
+    '',
+    'MAINTENANCE RECORDS',
+    'Date,Vehicle,Service,Cost (GHS),Driver at the time',
+    for (final m in d.maintenanceRows)
+      _row([
+        m.date,
+        _text(m.vehicle),
+        _text(m.service),
+        m.cost.toStringAsFixed(2),
+        _text(m.driverAtTime),
+      ]),
+    '',
     'MAINTENANCE BY VEHICLE',
-    'Vehicle,Assigned driver,Services,Cost (GHS)',
+    'Vehicle,Services,Cost (GHS)',
     for (final v in d.vehicles)
-      _row([_text(v.label), _text(v.assignedTo), '${v.records}', v.cost.toStringAsFixed(2)]),
+      _row([_text(v.label), '${v.records}', v.cost.toStringAsFixed(2)]),
+    '',
+    'NOTES',
+    _cell(kTrackingNote),
   ];
   return lines.join('\n');
 }

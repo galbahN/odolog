@@ -130,6 +130,7 @@ pw.Widget _table(
     );
   }
   return pw.Table(
+    defaultColumnWidth: const pw.FlexColumnWidth(1),
     columnWidths: widths,
     border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
     children: [
@@ -195,7 +196,7 @@ Future<Uint8List> buildOwnerPdf(OwnerReportData d) async {
         _table(
           const [
             'Driver',
-            'Vehicle',
+            'Current vehicle',
             'Trips',
             'Km',
             'Earnings (GHS)',
@@ -206,7 +207,7 @@ Future<Uint8List> buildOwnerPdf(OwnerReportData d) async {
             for (final dr in d.drivers)
               [
                 dr.name,
-                dr.vehicle,
+                dr.currentVehicle,
                 '${dr.trips}',
                 dr.distance.toStringAsFixed(1),
                 dr.earnings.toStringAsFixed(2),
@@ -215,25 +216,87 @@ Future<Uint8List> buildOwnerPdf(OwnerReportData d) async {
               ],
           ],
           widths: {
-            1: pw.FlexColumnWidth(2.4),
-            2: pw.FlexColumnWidth(0.7),
-            3: pw.FlexColumnWidth(0.8),
+            1: const pw.FlexColumnWidth(2.4),
+            2: const pw.FlexColumnWidth(0.7),
+            3: const pw.FlexColumnWidth(0.8),
           },
+        ),
+
+        _heading('Vehicle Assignment History'),
+        _table(
+          const ['Vehicle', 'Driver', 'From', 'To'],
+          [
+            for (final a in d.assignments) [a.vehicle, a.driver, a.from, a.to],
+          ],
+          widths: {0: const pw.FlexColumnWidth(2.6)},
+        ),
+
+        _heading('Earnings by Driver and Vehicle'),
+        _table(
+          const [
+            'Driver',
+            'Vehicle',
+            'Trips',
+            'Km',
+            'Earnings (GHS)',
+            'Expenses (GHS)',
+            'Net (GHS)',
+          ],
+          [
+            for (final p in d.pairings)
+              [
+                p.driver,
+                p.vehicle,
+                '${p.trips}',
+                p.distance.toStringAsFixed(1),
+                p.earnings.toStringAsFixed(2),
+                p.expenses.toStringAsFixed(2),
+                p.net.toStringAsFixed(2),
+              ],
+          ],
+          widths: {
+            1: const pw.FlexColumnWidth(2.4),
+            2: const pw.FlexColumnWidth(0.7),
+            3: const pw.FlexColumnWidth(0.8),
+          },
+        ),
+
+        _heading('Maintenance Records'),
+        _table(
+          const [
+            'Date',
+            'Vehicle',
+            'Service',
+            'Cost (GHS)',
+            'Driver at the time',
+          ],
+          [
+            for (final m in d.maintenanceRows)
+              [
+                m.date,
+                m.vehicle,
+                m.service,
+                m.cost.toStringAsFixed(2),
+                m.driverAtTime,
+              ],
+          ],
+          widths: {1: const pw.FlexColumnWidth(2.4)},
         ),
 
         _heading('Maintenance by Vehicle'),
         _table(
-          const ['Vehicle', 'Assigned driver', 'Services', 'Cost (GHS)'],
+          const ['Vehicle', 'Services', 'Cost (GHS)'],
           [
             for (final v in d.vehicles)
-              [
-                v.label,
-                v.assignedTo,
-                '${v.records}',
-                v.cost.toStringAsFixed(2),
-              ],
+              [v.label, '${v.records}', v.cost.toStringAsFixed(2)],
           ],
-          widths: {0: pw.FlexColumnWidth(2.4)},
+          widths: {0: const pw.FlexColumnWidth(2.6)},
+        ),
+
+        pw.SizedBox(height: 14),
+        pw.Text(
+          kTrackingNote,
+          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
         ),
       ],
     ),
