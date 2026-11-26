@@ -1,5 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import '../../services/my_vehicles.dart';
+import '../../widgets/vehicle_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -15,6 +17,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _typeController = TextEditingController();
   bool _isLoading = false;
   String? _error;
+  MyVehicle? _vehicle;
 
   Future<void> _saveExpense() async {
     final amountText = _amountController.text.trim();
@@ -34,6 +37,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       final uid = FirebaseAuth.instance.currentUser!.uid;
       await FirebaseFirestore.instance.collection('expenses').add({
         'driverId': uid,
+        'vehicleId': _vehicle?.id,
+        'vehicleLabel': _vehicle?.label ?? 'No vehicle',
         'type': type,
         'amount': double.tryParse(amountText) ?? 0,
         'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
@@ -64,11 +69,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _field('Expense type (e.g. Fuel, Toll)', _typeController),
-            _field('Amount (GHS)', _amountController, type: TextInputType.number),
+            _field(
+              'Amount (GHS)',
+              _amountController,
+              type: TextInputType.number,
+            ),
 
+            VehiclePicker(onChanged: (v) => _vehicle = v),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+              Text(
+                _error!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+              ),
             ],
 
             const SizedBox(height: 24),
@@ -83,7 +96,10 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ),
                 child: _isLoading
                     ? const CircularProgressIndicator(color: Color(0xFF0D1B2A))
-                    : const Text('Save Expense', style: TextStyle(fontWeight: FontWeight.w700)),
+                    : const Text(
+                        'Save Expense',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
               ),
             ),
           ],
@@ -92,7 +108,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     );
   }
 
-  Widget _field(String hint, TextEditingController controller, {TextInputType type = TextInputType.text}) {
+  Widget _field(
+    String hint,
+    TextEditingController controller, {
+    TextInputType type = TextInputType.text,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: TextField(

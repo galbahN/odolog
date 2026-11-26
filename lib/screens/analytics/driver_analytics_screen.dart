@@ -186,7 +186,7 @@ class _DriverAnalyticsScreenState extends State<DriverAnalyticsScreen> {
                     dateRange: _dateRange,
                     series: [
                       _ChartSeries(
-                        label: 'Earnings',
+                        label: 'Earnings (GHS)',
                         color: const Color(0xFF66BB6A),
                         getData: (date) =>
                             _earningsData[DateFormat(
@@ -195,7 +195,7 @@ class _DriverAnalyticsScreenState extends State<DriverAnalyticsScreen> {
                             0,
                       ),
                       _ChartSeries(
-                        label: 'Expenses',
+                        label: 'Expenses (GHS)',
                         color: const Color(0xFFFFAB91),
                         getData: (date) =>
                             _expensesData[DateFormat(
@@ -248,7 +248,7 @@ class _DriverAnalyticsScreenState extends State<DriverAnalyticsScreen> {
                     dateRange: _dateRange,
                     series: [
                       _ChartSeries(
-                        label: 'Distance',
+                        label: 'Distance (km)',
                         color: const Color(0xFFCE93D8),
                         getData: (date) =>
                             _distanceData[DateFormat(
@@ -257,6 +257,25 @@ class _DriverAnalyticsScreenState extends State<DriverAnalyticsScreen> {
                             0,
                       ),
                     ],
+                  ),
+
+                  const SizedBox(height: 28),
+
+                  const Text(
+                    'Daily Breakdown',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _DailyBreakdown(
+                    dates: _dateRange,
+                    earnings: _earningsData,
+                    expenses: _expensesData,
+                    trips: _tripData,
+                    distance: _distanceData,
                   ),
 
                   const SizedBox(height: 40),
@@ -423,74 +442,327 @@ class _LineChartCard extends StatelessWidget {
 
   const _LineChartCard({required this.dateRange, required this.series});
 
+  static String _fmt(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  static String _compact(double v) {
+    if (v >= 1000) {
+      final k = v / 1000;
+      return '${k.toStringAsFixed(k == k.roundToDouble() ? 0 : 1)}k';
+    }
+    return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final lineBarsData = series.map((s) {
-      final spots = dateRange.asMap().entries.map((e) {
-        final value = s.getData(e.value);
-        return FlSpot(e.key.toDouble(), value);
-      }).toList();
+    final values = [
+      for (final s in series) [for (final d in dateRange) s.getData(d)],
+    ];
+    final all = values.expand((v) => v);
+    final maxValue = all.isEmpty ? 0.0 : all.reduce((a, b) => a > b ? a : b);
 
-      return LineChartBarData(
-        spots: spots,
-        isCurved: true,
-        color: s.color,
-        barWidth: 2.5,
-        dotData: const FlDotData(show: false),
-        belowBarData: BarAreaData(
-          show: true,
-          color: s.color.withValues(alpha: 0.08),
+    if (maxValue == 0) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A2E42),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: const Center(
+          child: Text(
+            'No data in this period',
+            style: TextStyle(color: Colors.white38),
+          ),
         ),
       );
-    }).toList();
+    }
 
     return Container(
-      height: 180,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFF1A2E42),
         borderRadius: BorderRadius.circular(16),
       ),
-      child: LineChart(
-        LineChartData(
-          gridData: FlGridData(
-            show: true,
-            drawVerticalLine: false,
-            getDrawingHorizontalLine: (_) =>
-                FlLine(color: Colors.white10, strokeWidth: 1),
-          ),
-          titlesData: FlTitlesData(
-            leftTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            rightTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            topTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            bottomTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 22,
-                interval: dateRange.length > 7 ? 6 : 1,
-                getTitlesWidget: (value, meta) {
-                  final index = value.toInt();
-                  if (index < 0 || index >= dateRange.length) {
-                    return const SizedBox();
-                  }
-                  return Text(
-                    DateFormat('d/M').format(dateRange[index]),
-                    style: const TextStyle(color: Colors.white38, fontSize: 10),
-                  );
-                },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 200,
+            child: LineChart(
+              LineChartData(
+                minY: 0,
+                maxY: maxValue * 1.2,
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  getDrawingHorizontalLine: (_) =>
+                      const FlLine(color: Colors.white10, strokeWidth: 1),
+                ),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 38,
+                      getTitlesWidget: (value, meta) {
+                        if (value == meta.max) return const SizedBox();
+                        return Text(
+                          _compact(value),
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 10,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 22,
+                      interval: dateRange.length > 7 ? 5 : 1,
+                      getTitlesWidget: (value, meta) {
+                        final i = value.toInt();
+                        if (i < 0 || i >= dateRange.length) {
+                          return const SizedBox();
+                        }
+                        return Text(
+                          DateFormat('d/M').format(dateRange[i]),
+                          style: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 10,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                borderData: FlBorderData(show: false),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    getTooltipColor: (_) => const Color(0xFF0D1B2A),
+                    getTooltipItems: (touched) {
+                      return [
+                        for (var i = 0; i < touched.length; i++)
+                          LineTooltipItem(
+                            i == 0
+                                ? '${DateFormat('EEE d MMM').format(dateRange[touched[i].x.toInt()])}\n'
+                                : '',
+                            const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                            children: [
+                              TextSpan(
+                                text:
+                                    '${series[touched[i].barIndex].label}: ${_fmt(touched[i].y)}',
+                                style: TextStyle(
+                                  color: series[touched[i].barIndex].color,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ];
+                    },
+                  ),
+                ),
+                lineBarsData: [
+                  for (var i = 0; i < series.length; i++)
+                    LineChartBarData(
+                      spots: [
+                        for (var j = 0; j < values[i].length; j++)
+                          FlSpot(j.toDouble(), values[i][j]),
+                      ],
+                      isCurved: true,
+                      preventCurveOverShooting: true,
+                      color: series[i].color,
+                      barWidth: 2.5,
+                      dotData: FlDotData(
+                        show: true,
+                        checkToShowDot: (spot, barData) => spot.y > 0,
+                        getDotPainter: (spot, percent, bar, index) =>
+                            FlDotCirclePainter(
+                              radius: 3,
+                              color: series[i].color,
+                              strokeWidth: 0,
+                            ),
+                      ),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        color: series[i].color.withValues(alpha: 0.08),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
-          borderData: FlBorderData(show: false),
-          lineBarsData: lineBarsData,
-        ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              for (var i = 0; i < series.length; i++)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: series[i].color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${series[i].label}: ${_fmt(values[i].fold(0.0, (a, b) => a + b))}',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Tap a point for the exact value',
+            style: TextStyle(color: Colors.white24, fontSize: 10),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+// ─── Daily Breakdown ──────────────────────────────────────────────────────────
+
+class _DailyBreakdown extends StatelessWidget {
+  final List<DateTime> dates;
+  final Map<String, double> earnings;
+  final Map<String, double> expenses;
+  final Map<String, int> trips;
+  final Map<String, double> distance;
+
+  const _DailyBreakdown({
+    required this.dates,
+    required this.earnings,
+    required this.expenses,
+    required this.trips,
+    required this.distance,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final f = DateFormat('yyyy-MM-dd');
+
+    // Only days with activity, newest first
+    final active = dates
+        .where((d) {
+          final k = f.format(d);
+          return (earnings[k] ?? 0) != 0 ||
+              (expenses[k] ?? 0) != 0 ||
+              (trips[k] ?? 0) != 0 ||
+              (distance[k] ?? 0) != 0;
+        })
+        .toList()
+        .reversed
+        .toList();
+
+    if (active.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A2E42),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: const Center(
+          child: Text(
+            'No activity in this period',
+            style: TextStyle(color: Colors.white38),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        for (final d in active)
+          Builder(
+            builder: (context) {
+              final k = f.format(d);
+              final e = earnings[k] ?? 0;
+              final x = expenses[k] ?? 0;
+              final net = e - x;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1A2E42),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 70,
+                      child: Text(
+                        DateFormat('EEE d MMM').format(d),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Earned ${e.toStringAsFixed(2)}  |  Spent ${x.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${trips[k] ?? 0} trip${(trips[k] ?? 0) == 1 ? '' : 's'}  |  ${(distance[k] ?? 0).toStringAsFixed(1)} km',
+                            style: const TextStyle(
+                              color: Colors.white38,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      'GHS ${net.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        color: net >= 0
+                            ? const Color(0xFF66BB6A)
+                            : Colors.redAccent,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

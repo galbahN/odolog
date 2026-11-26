@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:odolog/services/assignment_history.dart';
 
 /// Shows a bottom sheet for assigning a vehicle to a driver,
 /// or a driver to a vehicle — same logic, two entry points.
@@ -202,56 +203,56 @@ class AssignVehicleSheet extends StatelessWidget {
     if (confirmed != true) return;
 
     try {
-      if (vehicleId != null) {
-        // Assigning a driver to this vehicle
-        // First: remove this vehicle from any driver currently assigned to it
-        final vehicleDoc = await FirebaseFirestore.instance
-            .collection('vehicles')
-            .doc(vehicleId)
-            .get();
-        final previousDriverId =
-            (vehicleDoc.data() as Map<String, dynamic>)['assignedDriverId'];
+      final db = FirebaseFirestore.instance;
 
-        final batch = FirebaseFirestore.instance.batch();
+      // Normalise both entry points to "which vehicle, which driver"
+      final targetVehicleId = vehicleId ?? selectedId;
+      final targetDriverId = driverId ?? selectedId;
 
-        // Update the vehicle
-        batch.update(
-          FirebaseFirestore.instance.collection('vehicles').doc(vehicleId),
-          {'assignedDriverId': selectedId},
-        );
+      final vehicleRef = db.collection('vehicles').doc(targetVehicleId);
+      final vehicleSnap = await vehicleRef.get();
 
-        if (previousDriverId != null && previousDriverId != selectedId) {
-          // No additional update needed — vehicle just changes assignedDriverId
-          // The old driver simply loses access since the vehicle no longer points to them
+      // Nothing to do if this driver already has this vehicle
+      if (vehicleSnap.data()?['assignedDriverId'] == targetDriverId) {
+        if (context.mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Already assigned to this driver')),
+          );
         }
-
-        await batch.commit();
-      } else {
-        // Assigning a vehicle to this driver
-        // First: unassign this driver from any vehicle they're currently on
-        final currentVehicles = await FirebaseFirestore.instance
-            .collection('vehicles')
-            .where('assignedDriverId', isEqualTo: driverId)
-            .get();
-
-        final batch = FirebaseFirestore.instance.batch();
-
-        // Remove driver from their current vehicle(s)
-        for (final doc in currentVehicles.docs) {
-          batch.update(doc.reference, {'assignedDriverId': null});
-        }
-
-        // Assign them to the new vehicle
-        batch.update(
-          FirebaseFirestore.instance.collection('vehicles').doc(selectedId),
-          {'assignedDriverId': driverId},
-        );
-
-        await batch.commit();
+        return;
       }
 
+      final batch = db.batch();
+
+      // Driver mode: the driver leaves whatever vehicle(s) they had
+      if (driverId != null) {
+        final theirVehicles = await db
+            .collection('vehicles')
+            .where('ownerId', isEqualTo: FirebaseAuth.instance.currentUser!.uid)
+            .where('assignedDriverId', isEqualTo: targetDriverId)
+            .get();
+        for (final doc in theirVehicles.docs) {
+          batch.update(doc.reference, {'assignedDriverId': null});
+        }
+        await closeOpenAssignments(batch, driverId: targetDriverId);
+      }
+
+      // Either mode: the vehicle's previous driver stops here
+      await closeOpenAssignments(batch, vehicleId: targetVehicleId);
+
+      // The new assignment
+      batch.update(vehicleRef, {'assignedDriverId': targetDriverId});
+      await openAssignment(
+        batch,
+        vehicleId: targetVehicleId,
+        driverId: targetDriverId,
+      );
+
+      await batch.commit();
+
       if (context.mounted) {
-        Navigator.pop(context); // close the sheet
+        Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Assignment updated successfully'),

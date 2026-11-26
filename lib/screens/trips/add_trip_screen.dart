@@ -1,6 +1,8 @@
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:odolog/services/my_vehicles.dart';
+import 'package:odolog/widgets/vehicle_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AddTripScreen extends StatefulWidget {
@@ -17,6 +19,7 @@ class _AddTripScreenState extends State<AddTripScreen> {
   final _earningsController = TextEditingController();
   bool _isLoading = false;
   String? _error;
+  MyVehicle? _vehicle;
 
   Future<void> _saveTrip() async {
     final start = _startController.text.trim();
@@ -39,6 +42,8 @@ class _AddTripScreenState extends State<AddTripScreen> {
 
       await FirebaseFirestore.instance.collection('trips').add({
         'driverId': uid,
+        'vehicleId': _vehicle?.id,
+        'vehicleLabel': _vehicle?.label ?? 'No vehicle',
         'startPoint': start,
         'destination': destination,
         'distance': double.tryParse(distance) ?? 0,
@@ -46,7 +51,6 @@ class _AddTripScreenState extends State<AddTripScreen> {
         'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
         'createdAt': FieldValue.serverTimestamp(),
       });
-
 
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -83,7 +87,7 @@ class _AddTripScreenState extends State<AddTripScreen> {
               _earningsController,
               type: TextInputType.number,
             ),
-
+            VehiclePicker(onChanged: (v) => _vehicle = v),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
